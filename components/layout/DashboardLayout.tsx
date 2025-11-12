@@ -1,6 +1,6 @@
 "use client";
 import { useSession, signOut } from "next-auth/react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Home,
@@ -11,8 +11,10 @@ import {
   LogOut,
   Menu,
   X,
+  User,
+  Shield,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 const navigation = {
   SUPERADMIN: [
@@ -22,12 +24,16 @@ const navigation = {
       href: "/dashboard/superadmin/instructors",
       icon: Users,
     },
-    { name: "Courses", href: "/dashboard/superadmin/courses", icon: BookOpen },
+    {
+      name: "All Courses",
+      href: "/dashboard/superadmin/courses",
+      icon: BookOpen,
+    },
     { name: "Reports", href: "/dashboard/superadmin/reports", icon: BarChart3 },
   ],
   ADMIN: [
     { name: "Dashboard", href: "/dashboard/admin", icon: Home },
-    { name: "Courses", href: "/dashboard/admin/courses", icon: BookOpen },
+    { name: "My Courses", href: "/dashboard/admin/courses", icon: BookOpen },
     { name: "Sessions", href: "/dashboard/admin/sessions", icon: Calendar },
     { name: "Attendance", href: "/dashboard/admin/attendance", icon: Users },
   ],
@@ -39,7 +45,11 @@ const navigation = {
       href: "/dashboard/student/attendance",
       icon: Calendar,
     },
-    { name: "Progress", href: "/dashboard/student/progress", icon: BarChart3 },
+    {
+      name: "My Progress",
+      href: "/dashboard/student/progress",
+      icon: BarChart3,
+    },
   ],
 };
 
@@ -50,22 +60,63 @@ export default function DashboardLayout({
 }) {
   const { data: session, status } = useSession();
   const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isImpersonating, setIsImpersonating] = useState(false);
+
+  useEffect(() => {
+    // Check if we're in impersonation mode
+    const impersonate = localStorage.getItem("impersonate_role");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsImpersonating(!!impersonate);
+  }, []);
+
+  const handleSignOut = async () => {
+    // Clear impersonation if active
+    if (isImpersonating) {
+      localStorage.removeItem("impersonate_role");
+    }
+    await signOut({ callbackUrl: "/" });
+  };
+
+  const switchToAdminView = () => {
+    localStorage.setItem("impersonate_role", "ADMIN");
+    setIsImpersonating(true);
+    router.push("/dashboard/admin");
+  };
+
+  const exitImpersonation = () => {
+    localStorage.removeItem("impersonate_role");
+    setIsImpersonating(false);
+    router.push("/dashboard/superadmin");
+  };
 
   if (status === "loading") {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center bg-gray-100">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
       </div>
     );
   }
 
   if (!session) {
-    return <div>Please sign in to access the dashboard.</div>;
+    router.push("/login");
+    return null;
   }
 
-  const userNavigation =
-    navigation[session.user.role as keyof typeof navigation] || [];
+  const userRole = isImpersonating ? "ADMIN" : session.user.role;
+  const userNavigation = navigation[userRole as keyof typeof navigation] || [];
+
+  const getRoleIcon = () => {
+    switch (userRole) {
+      case "SUPERADMIN":
+        return <Shield className="h-4 w-4 text-purple-500" />;
+      case "ADMIN":
+        return <User className="h-4 w-4 text-blue-500" />;
+      default:
+        return <User className="h-4 w-4 text-green-500" />;
+    }
+  };
 
   return (
     <div className="flex h-screen bg-gray-100">
@@ -90,9 +141,7 @@ export default function DashboardLayout({
           </div>
           <div className="flex-1 h-0 pt-5 pb-4 overflow-y-auto">
             <div className="flex-shrink-0 flex items-center px-4">
-              <h1 className="text-xl font-bold text-gray-900">
-                Attendance System
-              </h1>
+              <h1 className="text-xl font-bold text-gray-900">🎓 Attendance</h1>
             </div>
             <nav className="mt-5 px-2 space-y-1">
               {userNavigation.map((item) => {
@@ -101,14 +150,18 @@ export default function DashboardLayout({
                   <Link
                     key={item.name}
                     href={item.href}
-                    className={`group flex items-center px-2 py-2 text-base font-medium rounded-md ${
+                    className={`group flex items-center px-2 py-2 text-base font-medium rounded-md transition-colors ${
                       isActive
-                        ? "bg-gray-100 text-gray-900"
+                        ? "bg-blue-100 text-blue-700 border-r-2 border-blue-600"
                         : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                     }`}
                     onClick={() => setSidebarOpen(false)}
                   >
-                    <item.icon className="mr-4 flex-shrink-0 h-6 w-6" />
+                    <item.icon
+                      className={`mr-4 flex-shrink-0 h-5 w-5 ${
+                        isActive ? "text-blue-600" : "text-gray-400"
+                      }`}
+                    />
                     {item.name}
                   </Link>
                 );
@@ -117,17 +170,29 @@ export default function DashboardLayout({
           </div>
           <div className="flex-shrink-0 flex border-t border-gray-200 p-4">
             <div className="flex items-center w-full justify-between">
-              <div>
-                <p className="text-base font-medium text-gray-800">
-                  {session.user.name}
-                </p>
-                <p className="text-sm font-medium text-gray-500 capitalize">
-                  {session.user.role.toLowerCase()}
-                </p>
+              <div className="flex items-center">
+                <div className="flex-shrink-0">
+                  <div className="h-8 w-8 rounded-full bg-gradient-to-r from-blue-500 to-purple-600 flex items-center justify-center text-white text-sm font-bold">
+                    {session.user.name.charAt(0).toUpperCase()}
+                  </div>
+                </div>
+                <div className="ml-3">
+                  <p className="text-sm font-medium text-gray-800">
+                    {session.user.name}
+                  </p>
+                  <div className="flex items-center text-xs text-gray-500">
+                    {getRoleIcon()}
+                    <span className="ml-1 capitalize">
+                      {userRole.toLowerCase()}
+                      {isImpersonating && " (Impersonating)"}
+                    </span>
+                  </div>
+                </div>
               </div>
               <button
-                onClick={() => signOut()}
+                onClick={handleSignOut}
                 className="ml-3 flex-shrink-0 text-gray-400 hover:text-gray-500"
+                title="Sign out"
               >
                 <LogOut className="h-5 w-5" />
               </button>
@@ -143,9 +208,35 @@ export default function DashboardLayout({
             <div className="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
               <div className="flex items-center flex-shrink-0 px-4">
                 <h1 className="text-xl font-bold text-gray-900">
-                  Attendance System
+                  🎓 Attendance System
                 </h1>
               </div>
+
+              {/* Super Admin Impersonation Controls */}
+              {session.user.role === "SUPERADMIN" && !isImpersonating && (
+                <div className="mt-4 px-3">
+                  <button
+                    onClick={switchToAdminView}
+                    className="w-full flex items-center justify-center px-3 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 transition-colors"
+                  >
+                    <User className="h-4 w-4 mr-2" />
+                    Act as Instructor
+                  </button>
+                </div>
+              )}
+
+              {isImpersonating && (
+                <div className="mt-4 px-3">
+                  <button
+                    onClick={exitImpersonation}
+                    className="w-full flex items-center justify-center px-3 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-gray-600 hover:bg-gray-700 transition-colors"
+                  >
+                    <Shield className="h-4 w-4 mr-2" />
+                    Exit Instructor View
+                  </button>
+                </div>
+              )}
+
               <nav className="mt-5 flex-1 px-2 bg-white space-y-1">
                 {userNavigation.map((item) => {
                   const isActive = pathname === item.href;
@@ -153,13 +244,17 @@ export default function DashboardLayout({
                     <Link
                       key={item.name}
                       href={item.href}
-                      className={`group flex items-center px-2 py-2 text-sm font-medium rounded-md ${
+                      className={`group flex items-center px-2 py-2 text-sm font-medium rounded-md transition-colors ${
                         isActive
-                          ? "bg-gray-100 text-gray-900"
+                          ? "bg-blue-100 text-blue-700 border-r-2 border-blue-600"
                           : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                       }`}
                     >
-                      <item.icon className="mr-3 flex-shrink-0 h-6 w-6" />
+                      <item.icon
+                        className={`mr-3 flex-shrink-0 h-5 w-5 ${
+                          isActive ? "text-blue-600" : "text-gray-400"
+                        }`}
+                      />
                       {item.name}
                     </Link>
                   );
@@ -168,19 +263,31 @@ export default function DashboardLayout({
             </div>
             <div className="flex-shrink-0 flex border-t border-gray-200 p-4">
               <div className="flex items-center w-full justify-between">
-                <div>
-                  <p className="text-sm font-medium text-gray-800">
-                    {session.user.name}
-                  </p>
-                  <p className="text-xs font-medium text-gray-500 capitalize">
-                    {session.user.role.toLowerCase()}
-                  </p>
+                <div className="flex items-center">
+                  <div className="flex-shrink-0">
+                    <div className="h-8 w-8 rounded-full bg-gradient-to-r from-blue-500 to-purple-600 flex items-center justify-center text-white text-sm font-bold">
+                      {session.user.name.charAt(0).toUpperCase()}
+                    </div>
+                  </div>
+                  <div className="ml-3">
+                    <p className="text-sm font-medium text-gray-800">
+                      {session.user.name}
+                    </p>
+                    <div className="flex items-center text-xs text-gray-500">
+                      {getRoleIcon()}
+                      <span className="ml-1 capitalize">
+                        {userRole.toLowerCase()}
+                        {isImpersonating && " (Impersonating)"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <button
-                  onClick={() => signOut()}
-                  className="ml-3 flex-shrink-0 text-gray-400 hover:text-gray-500"
+                  onClick={handleSignOut}
+                  className="ml-3 flex-shrink-0 text-gray-400 hover:text-gray-500 p-1 rounded hover:bg-gray-100"
+                  title="Sign out"
                 >
-                  <LogOut className="h-5 w-5" />
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -198,7 +305,7 @@ export default function DashboardLayout({
             <Menu className="h-6 w-6" />
           </button>
         </div>
-        <main className="flex-1 relative z-0 overflow-y-auto focus:outline-none">
+        <main className="flex-1 relative z-0 overflow-y-auto focus:outline-none bg-gray-50">
           <div className="py-6">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-8">
               {children}
